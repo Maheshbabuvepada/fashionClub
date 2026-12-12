@@ -1,3 +1,4 @@
+
 package com.example.config;
 
 import org.springframework.context.annotation.Bean;
@@ -27,10 +28,11 @@ public class SecurityConfig {
                 session.sessionCreationPolicy(SessionCreationPolicy.STATELESS)
             )
             .authorizeHttpRequests(auth -> auth
-              .requestMatchers(HttpMethod.POST, "/admin/login").permitAll()
-              .requestMatchers(HttpMethod.GET, "/admin/products").permitAll()
-              .requestMatchers("/admin/**").hasRole("ADMIN")
-              .anyRequest().permitAll()
+                .requestMatchers(HttpMethod.POST, "/admin/login").permitAll()
+                .requestMatchers(HttpMethod.POST, "/admin/register").permitAll()
+                .requestMatchers(HttpMethod.GET, "/admin/products").permitAll()
+                .requestMatchers("/admin/**").hasRole("ADMIN")
+                .anyRequest().permitAll()
             )
             .httpBasic(Customizer.withDefaults());
 

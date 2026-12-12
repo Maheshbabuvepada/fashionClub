@@ -1,3 +1,4 @@
+
 package com.example.service;
 
 import java.util.Optional;
@@ -33,5 +34,39 @@ public class AdminService {
         }
 
         return false;
+    }
+
+    public boolean createAdmin(
+            String creatorUsername,
+            String creatorPassword,
+            String newUsername,
+            String newPassword) {
+
+        // Verify existing admin credentials
+        if (!authenticateAdmin(creatorUsername, creatorPassword)) {
+            return false;
+        }
+
+        if (newUsername == null || newUsername.isBlank()
+                || newPassword == null || newPassword.length() < 6) {
+            throw new IllegalArgumentException(
+                "Username is required and password must have at least 6 characters"
+            );
+        }
+
+        if (repository.existsByUsername(newUsername)) {
+            throw new IllegalArgumentException(
+                "This username already exists"
+            );
+        }
+
+        Admin admin = new Admin();
+        admin.setUsername(newUsername);
+        admin.setPassword(passwordEncoder.encode(newPassword));
+        admin.setRole("ADMIN");
+
+        repository.save(admin);
+
+        return true;
     }
 }

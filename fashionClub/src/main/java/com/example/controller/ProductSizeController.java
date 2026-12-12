@@ -27,6 +27,7 @@ public class ProductSizeController {
     @GetMapping("/product/{productId}")
     public List<ProductSize> getSizesByProduct(
             @PathVariable Integer productId) {
+
         return service.getSizesByProduct(productId);
     }
 
@@ -49,7 +50,9 @@ public class ProductSizeController {
 
     @DeleteMapping("/{id}")
     public String deleteSize(@PathVariable Integer id) {
+
         service.deleteSize(id);
+
         return "Product size deleted successfully";
     }
 }

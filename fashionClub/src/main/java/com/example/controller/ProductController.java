@@ -6,10 +6,13 @@ import java.util.List;
 import org.springframework.web.bind.annotation.*;
 
 import com.example.pro1.Product;
+import com.example.pro1.ProductImage;
+import com.example.pro1.ProductImportRequest;
 import com.example.service.ProductService;
 
-@CrossOrigin(origins = "http://localhost:5173")
+
 @RestController
+@CrossOrigin(origins = "http://localhost:5173")
 public class ProductController {
 
     private final ProductService service;
@@ -48,5 +51,24 @@ public class ProductController {
     @GetMapping("/admin/products")
     public List<Product> getAllProductsForAdmin() {
         return service.getAllProductsForAdmin();
+    }
+
+    @PostMapping("/admin/products/import")
+    public List<Product> importExistingProducts(
+            @RequestBody List<ProductImportRequest> products) {
+        return service.importExistingProducts(products);
+    }
+
+    @PostMapping("/products/{productId}/images")
+    public void saveProductImages(
+            @PathVariable Integer productId,
+            @RequestBody List<String> imageNames) {
+        service.saveProductImages(productId, imageNames);
+    }
+
+    @GetMapping("/products/{productId}/images")
+    public List<ProductImage> getProductImages(
+            @PathVariable Integer productId) {
+        return service.getProductImages(productId);
     }
 }

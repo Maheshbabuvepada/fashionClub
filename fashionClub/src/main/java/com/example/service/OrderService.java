@@ -17,24 +17,18 @@ public class OrderService {
     private final OrderRepository repository;
     private final OrderItemRepository orderItemRepository;
 
-    public OrderService(
-            OrderRepository repository,
-            OrderItemRepository orderItemRepository) {
+    public OrderService(OrderRepository repository, OrderItemRepository orderItemRepository) {
         this.repository = repository;
         this.orderItemRepository = orderItemRepository;
     }
 
     @Transactional
-    public Orders saveOrderWithItems(
-            Orders order, List<OrderItem> items) {
-
+    public Orders saveOrderWithItems(Orders order, List<OrderItem> items) {
         Orders savedOrder = repository.save(order);
-
         for (OrderItem item : items) {
             item.setOrderId(savedOrder.getOrderId());
             orderItemRepository.save(item);
         }
-
         return savedOrder;
     }
 
@@ -46,8 +40,20 @@ public class OrderService {
         return repository.findAll();
     }
 
+    public List<Orders> getOrdersByCustomer(Integer customerId) {
+        return repository.findByCustomerId(customerId);
+    }
+
     public Orders getOrderById(Integer orderId) {
         return repository.findById(orderId).orElse(null);
+    }
+
+    public Orders updateOrderStatus(Integer orderId, String status) {
+        Orders order = repository.findById(orderId).orElse(null);
+        if (order == null) return null;
+
+        order.setOrderStatus(status);
+        return repository.save(order);
     }
 
     public void deleteOrder(Integer orderId) {

@@ -2,15 +2,19 @@
 package com.example.controller;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.util.Locale;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
-import org.springframework.core.io.FileSystemResource;
+import jakarta.annotation.PostConstruct;
+
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.Resource;
-import org.springframework.http.HttpStatus;
+import org.springframework.core.io.UrlResource;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -20,160 +24,260 @@ import org.springframework.web.multipart.MultipartFile;
 @CrossOrigin(origins = "http://localhost:5173")
 public class ImageUploadController {
 
-    // Backend images folder
-    private final Path uploadPath = Path.of(
-        "C:/Users/MAHESH BABU/git/fashionClub1/fashionClub/src/main/resources/static/images"
-    ).toAbsolutePath().normalize();
+    @Value("${app.upload.dir:uploads/images}")
+    private String uploadDirectory;
 
-    // UPLOAD IMAGE
-    @PostMapping("/upload-image")
-    public ResponseEntity<?> uploadImage(
-            @RequestParam("file") MultipartFile file) {
+    private Path uploadPath;
 
-        try {
+    @PostConstruct
+    public void init() throws IOException {
+        uploadPath = Paths.get(uploadDirectory)
+                .toAbsolutePath()
+                .normalize();
 
-            if (file.isEmpty()) {
-                return ResponseEntity.badRequest()
-                        .body("Please select an image");
-            }
+        Files.createDirectories(uploadPath);
 
-            String originalName = file.getOriginalFilename();
-
-            if (originalName == null || originalName.trim().isEmpty()) {
-                return ResponseEntity.badRequest()
-                        .body("Invalid image filename");
-            }
-
-            // Get original filename
-            originalName = originalName.replace("\\", "/");
-
-            String fileName = originalName.substring(
-                    originalName.lastIndexOf("/") + 1
-            );
-
-            if (fileName.isBlank() || fileName.startsWith(".")) {
-                return ResponseEntity.badRequest()
-                        .body("Invalid image filename");
-            }
-
-            // Allow only image extensions
-            String extension = fileName.substring(
-                    fileName.lastIndexOf(".") + 1
-            ).toLowerCase(Locale.ROOT);
-
-            if (!extension.matches("png|jpg|jpeg|webp|avif|gif")) {
-                return ResponseEntity.badRequest()
-                        .body("Only PNG, JPG, JPEG, WEBP, AVIF and GIF images are allowed");
-            }
-
-            // Validate image content type
-            String contentType = file.getContentType();
-
-            if (contentType == null ||
-                    !contentType.toLowerCase(Locale.ROOT).startsWith("image/")) {
-
-                return ResponseEntity.badRequest()
-                        .body("Only image files are allowed");
-            }
-
-            // Create folder if not available
-            Files.createDirectories(uploadPath);
-
-            // Save with original filename
-            Path destination = uploadPath.resolve(fileName).normalize();
-
-            if (!destination.startsWith(uploadPath)) {
-                return ResponseEntity.badRequest()
-                        .body("Invalid filename");
-            }
-
-            // Do not overwrite existing images
-            if (Files.exists(destination)) {
-                return ResponseEntity.status(HttpStatus.CONFLICT)
-                        .body("This image filename already exists. Please rename the file and try again.");
-            }
-
-            Files.copy(file.getInputStream(), destination);
-
-            System.out.println("IMAGE SAVED SUCCESSFULLY: " + destination);
-
-            return ResponseEntity.ok(
-                    Map.of("image", fileName)
-            );
-
-        } catch (IOException e) {
-
-            e.printStackTrace();
-
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                    .body("Image upload failed");
-        }
+        System.out.println("IMAGE FOLDER: " + uploadPath);
     }
 
-    // DISPLAY IMAGE
-    @GetMapping("/images/{fileName:.+}")
-    public ResponseEntity<Resource> getImage(
-            @PathVariable String fileName) {
+    // NEW: Upload all product images in one request
+    @PostMapping("/upload-product-images")
+    public synchronized Map<String, List<String>> uploadProductImages(
+            @RequestParam("productName") String productName,
+            @RequestParam("files") List<MultipartFile> files
+    ) throws IOException {
+
+        if (productName == null || productName.isBlank()) {
+            throw new IllegalArgumentException("Product name is required");
+        }
+
+        if (files == null || files.isEmpty()) {
+            throw new IllegalArgumentException("Please select images");
+        }
+
+        String baseName = productName.trim()
+                .replaceAll("[\\\\/:*?\"<>|]", "")
+                .replaceAll("\\s+", " ");
+
+        if (baseName.isBlank()) {
+            throw new IllegalArgumentException("Invalid product name");
+        }
+
+        // Validate all files before saving any file
+        List<String> extensions = new ArrayList<>();
+
+        for (MultipartFile file : files) {
+            extensions.add(getImageExtension(file));
+        }
+
+        // Find a free filename group.
+        // Example: Product, Product-1, Product-2...
+        int groupNumber = 0;
+        List<String> fileNames;
+
+        while (true) {
+            String groupName = groupNumber == 0
+                    ? baseName
+                    : baseName + "-" + groupNumber;
+
+            fileNames = new ArrayList<>();
+
+            // First file = Main Image
+            fileNames.add(groupName + extensions.get(0));
+
+            // Remaining files = Slider Images
+            for (int i = 1; i < files.size(); i++) {
+                fileNames.add(
+                        groupName + "." + i + extensions.get(i)
+                );
+            }
+
+            boolean nameExists = false;
+
+            for (String fileName : fileNames) {
+                if (Files.exists(uploadPath.resolve(fileName))) {
+                    nameExists = true;
+                    break;
+                }
+            }
+
+            if (!nameExists) {
+                break;
+            }
+
+            groupNumber++;
+        }
+
+        // Save all files
+        List<Path> savedPaths = new ArrayList<>();
 
         try {
+            for (int i = 0; i < files.size(); i++) {
+                Path targetPath = uploadPath
+                        .resolve(fileNames.get(i))
+                        .normalize();
 
-            Path imagePath = uploadPath.resolve(fileName).normalize();
+                if (!targetPath.startsWith(uploadPath)) {
+                    throw new IllegalArgumentException("Invalid file path");
+                }
 
-            // Security check
-            if (!imagePath.startsWith(uploadPath)) {
-                return ResponseEntity.badRequest().build();
+                try (InputStream inputStream = files.get(i).getInputStream()) {
+                    Files.copy(inputStream, targetPath);
+                }
+
+                savedPaths.add(targetPath);
             }
 
-            if (!Files.exists(imagePath) ||
-                    !Files.isRegularFile(imagePath)) {
+        } catch (IOException | RuntimeException error) {
 
-                return ResponseEntity.notFound().build();
+            // If upload fails midway, remove files saved in this request
+            for (Path savedPath : savedPaths) {
+                try {
+                    Files.deleteIfExists(savedPath);
+                } catch (IOException cleanupError) {
+                    cleanupError.printStackTrace();
+                }
             }
 
-            String extension = fileName.substring(
-                    fileName.lastIndexOf(".") + 1
-            ).toLowerCase(Locale.ROOT);
-
-            MediaType mediaType;
-
-            switch (extension) {
-                case "png":
-                    mediaType = MediaType.IMAGE_PNG;
-                    break;
-
-                case "jpg":
-                case "jpeg":
-                    mediaType = MediaType.IMAGE_JPEG;
-                    break;
-
-                case "gif":
-                    mediaType = MediaType.IMAGE_GIF;
-                    break;
-
-                case "webp":
-                    mediaType = MediaType.parseMediaType("image/webp");
-                    break;
-
-                case "avif":
-                    mediaType = MediaType.parseMediaType("image/avif");
-                    break;
-
-                default:
-                    return ResponseEntity.badRequest().build();
-            }
-
-            Resource resource = new FileSystemResource(imagePath);
-
-            return ResponseEntity.ok()
-                    .contentType(mediaType)
-                    .body(resource);
-
-        } catch (Exception e) {
-
-            e.printStackTrace();
-
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                    .build();
+            throw error;
         }
+
+        System.out.println("UPLOADED PRODUCT IMAGES: " + fileNames);
+
+        // First filename is Main Image
+        return Map.of("images", fileNames);
+    }
+
+    // Existing single-image endpoint
+    @PostMapping("/upload-image")
+    public Map<String, String> uploadImage(
+            @RequestParam("file") MultipartFile file
+    ) throws IOException {
+
+        String fileName = saveImage(file);
+
+        return Map.of("image", fileName);
+    }
+
+    // Existing multiple-image endpoint
+    @PostMapping("/upload-images")
+    public Map<String, List<String>> uploadMultipleImages(
+            @RequestParam("files") List<MultipartFile> files
+    ) throws IOException {
+
+        if (files == null || files.isEmpty()) {
+            throw new IllegalArgumentException("Please select images");
+        }
+
+        List<String> imageNames = new ArrayList<>();
+
+        for (MultipartFile file : files) {
+            imageNames.add(saveImage(file));
+        }
+
+        return Map.of("images", imageNames);
+    }
+
+    // Validate image and return extension
+    private String getImageExtension(MultipartFile file) {
+
+        if (file == null || file.isEmpty()) {
+            throw new IllegalArgumentException("Image cannot be empty");
+        }
+
+        String contentType = file.getContentType();
+
+        if (contentType != null &&
+                !contentType.toLowerCase().startsWith("image/")) {
+            throw new IllegalArgumentException("Only image files allowed");
+        }
+
+        String originalName = file.getOriginalFilename();
+
+        if (originalName == null || originalName.isBlank()) {
+            throw new IllegalArgumentException("Invalid image name");
+        }
+
+        String fileName = Paths.get(
+                originalName.replace("\\", "/")
+        ).getFileName().toString();
+
+        int dotIndex = fileName.lastIndexOf(".");
+
+        if (dotIndex < 0) {
+            throw new IllegalArgumentException("Image extension missing");
+        }
+
+        String extension = fileName.substring(dotIndex).toLowerCase();
+
+        List<String> allowedExtensions = List.of(
+                ".png", ".jpg", ".jpeg",
+                ".webp", ".avif", ".gif"
+        );
+
+        if (!allowedExtensions.contains(extension)) {
+            throw new IllegalArgumentException("Unsupported image format");
+        }
+
+        return extension;
+    }
+
+    // Existing save method
+    private String saveImage(MultipartFile file) throws IOException {
+
+        String originalName = Paths.get(
+                file.getOriginalFilename().replace("\\", "/")
+        ).getFileName().toString();
+
+        String fileName = originalName;
+
+        Path targetPath = uploadPath.resolve(fileName).normalize();
+
+        if (!targetPath.startsWith(uploadPath)) {
+            throw new IllegalArgumentException("Invalid file path");
+        }
+
+        if (Files.exists(targetPath)) {
+            throw new IllegalArgumentException(
+                    "Image with this name already exists: " + fileName
+            );
+        }
+
+        try (InputStream inputStream = file.getInputStream()) {
+            Files.copy(inputStream, targetPath);
+        }
+
+        return fileName;
+    }
+
+    // Display uploaded images
+    @GetMapping("/images/{fileName:.+}")
+    public ResponseEntity<Resource> getImage(
+            @PathVariable String fileName
+    ) throws IOException {
+
+        Path filePath = uploadPath.resolve(fileName).normalize();
+
+        if (!filePath.startsWith(uploadPath)
+                || !Files.exists(filePath)
+                || !Files.isRegularFile(filePath)) {
+
+            return ResponseEntity.notFound().build();
+        }
+
+        Resource resource = new UrlResource(filePath.toUri());
+
+        String contentType = Files.probeContentType(filePath);
+
+        if (fileName.toLowerCase().endsWith(".avif")) {
+            contentType = "image/avif";
+        } else if (contentType == null
+                || !contentType.startsWith("image/")) {
+            contentType = MediaType.APPLICATION_OCTET_STREAM_VALUE;
+        }
+
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(contentType))
+                .body(resource);
     }
 }
