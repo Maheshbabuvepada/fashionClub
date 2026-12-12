@@ -6,7 +6,6 @@ function AdminLogin() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
-
   const navigate = useNavigate();
 
   async function handleLogin(e) {
@@ -17,30 +16,23 @@ function AdminLogin() {
 
       const response = await fetch("http://localhost:8080/admin/login", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          username: username,
-          password: password,
-        }),
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password }),
       });
 
       const data = await response.json();
 
-      if (response.ok) {
-       sessionStorage.setItem("adminLoggedIn", "true");
-         alert("Admin Login Successful!");
-          navigate("/admin-dashboard");
-      }
-      else {
+      if (!response.ok) {
         alert(data.message || "Invalid username or password");
+        return;
       }
 
+      sessionStorage.setItem("adminLoggedIn", "true");
+      alert("Admin Login Successful!");
+      navigate("/admin-dashboard");
     } catch (error) {
       console.error("Admin Login Error:", error);
       alert("Unable to connect to backend");
-
     } finally {
       setLoading(false);
     }

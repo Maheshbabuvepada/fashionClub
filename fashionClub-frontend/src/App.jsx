@@ -20,6 +20,10 @@ import AdminLogin from "./pages/AdminLogin";
 import AdminDashboard from "./pages/AdminDashboard";
 import AdminProducts from "./pages/AdminProducts";
 import AddProduct from "./pages/AddProduct";
+import MyOrders from "./pages/MyOrders";
+import AdminOrders from "./pages/AdminOrders";
+import AddAdmin from "./pages/AddAdmin";
+import ImportExistingProducts from "./pages/ImportExistingProducts";
 
 function App() {
   return (
@@ -43,7 +47,13 @@ function App() {
           <Route path="/admin-login" element={<AdminLogin />} />
           <Route path="/admin-dashboard" element={<AdminDashboard />} />
           <Route path="/admin-products" element={<AdminProducts />} />
+          <Route path="/admin/products" element={<AdminProducts />} />
           <Route path="/admin-add-product" element={<AddProduct />} />
+          <Route path="/my-orders" element={<MyOrders />} />
+          <Route path="/admin-orders" element={<AdminOrders />} />
+          <Route path="/add-product" element={<AddProduct />} />
+          <Route path="/add-admin" element={<AddAdmin />} />
+          <Route path="/import-existing-products" element={<ImportExistingProducts />} />
         </Routes>
       </BrowserRouter>
     </CartProvider>

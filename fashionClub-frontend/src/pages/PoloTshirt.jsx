@@ -6,25 +6,19 @@ import { useCart } from "./CartContext";
 const API = "http://localhost:8080";
 
 const images = import.meta.glob("../assets/*", {
-  eager: true,
-  query: "?url",
-  import: "default"
+  eager: true, query: "?url", import: "default"
 });
 
-function getImage(fileName) {
-  const imagePath = `../assets/${fileName}`;
-  return images[imagePath] || "";
+function getImage(name) {
+  if (!name) return "";
+  return Object.entries(images).find(([path]) =>
+    path.split("/").pop().toLowerCase() === name.trim().toLowerCase()
+  )?.[1] || "";
 }
 
-// CATEGORY NORMALIZATION
-function normalizeCategory(value) {
-  return (value || "")
-    .toLowerCase()
-    .replace(/[\s_-]/g, "")
-    .replace(/s$/, "");
-}
+const normalizeCategory = value =>
+  (value || "").toLowerCase().replace(/[\s_-]/g, "").replace(/s$/, "");
 
-// EXISTING STATIC PRODUCTS
 const products = [
   { image: "Highlander[T-Blue-1].webp", description: "Highlander Navy Striped Relaxed-Fit Cotton polo T-shirt.", price: "499.00" },
   { image: "Highlander[T-Blue-2].webp", description: "Highlander Emrald Green Relaxed-Fit Cotton-Blend polo T-shirt.", price: "499.00" },
@@ -42,7 +36,7 @@ const products = [
   { image: "Highlander[T-Brown-14].webp", description: "Highlander Dark Brown Relaxed-Fit Quarter-Zip Cotton-Blend Polo T-shirt.", price: "599.00" },
   { image: "Highlander[T-Blue-15].webp", description: "Highlander Navy Knit-Textured Relaxed-Fit Cotton-Blend Polo T-shirt.", price: "499.00" },
   { image: "Highlander[T-LightGreen-16].webp", description: "Highlander Self-Textured Relaxed-Fit Cotton-Blend Polo T-shirt.", price: "499.00" },
-  { image: "Highlander[T-White-17].webp", description: "Highland Off-White Knit-Textured Relaxed-Fit Cotton-Blend Polo T-shirt.", price: "599.00" },
+  { image: "Highlander[T-White-17].webp", description: "Highlander Off-White Knit-Textured Relaxed-Fit Cotton-Blend Polo T-shirt.", price: "599.00" },
   { image: "Highlander[T-Black-18].webp", description: "Highlander Black Text-Detail Relaxed-Fit Cotton-Blend Polo T-shirt.", price: "599.00" },
   { image: "Highlander[T-BlueWhite-19].webp", description: "Highlander Off-White Striped Relaxed-Fit Cotton-Blend Polo T-shirt.", price: "599.00" },
   { image: "Highlander[T-CremeLightGreen-20].webp", description: "Highlander Teal-Striped Relaxed-Fit Cotton-Blend Polo T-shirt.", price: "599.00" },
@@ -52,102 +46,147 @@ const products = [
   { image: "Highlander[T-Black-24].webp", description: "Highlander Black Striped Relaxed-Fit Cotton-Blend Polo T-shirt.", price: "599.00" }
 ];
 
+function ProductImageSlider({ product }) {
+  const [additionalImages, setAdditionalImages] = useState([]);
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [imageError, setImageError] = useState(false);
+
+  const productId = product.backendProduct?.productId;
+  const isDynamic = product.isDynamic;
+
+  useEffect(() => {
+    let isMounted = true;
+    setCurrentIndex(0);
+    setAdditionalImages([]);
+    setImageError(false);
+
+    if (!isDynamic || !productId)
+      return () => { isMounted = false; };
+
+    async function loadImages() {
+      try {
+        const response = await fetch(`${API}/products/${productId}/images`);
+        if (!response.ok) throw new Error("Unable to load additional images");
+        const data = await response.json();
+
+        if (isMounted)
+          setAdditionalImages(Array.isArray(data)
+            ? data.map(item => item.imageName).filter(Boolean) : []);
+      } catch (error) {
+        console.error("Additional image loading error:", error);
+      }
+    }
+
+    loadImages();
+    return () => { isMounted = false; };
+  }, [productId, isDynamic]);
+
+  const allImages = [product.image, ...additionalImages].filter(Boolean);
+  const currentImage = allImages[currentIndex];
+  const imageUrl = getImage(currentImage) ||
+    (isDynamic ? `${API}/images/${encodeURIComponent(currentImage || "")}` : "");
+
+  function changeImage(direction) {
+    setImageError(false);
+    setCurrentIndex(i => (i + direction + allImages.length) % allImages.length);
+  }
+
+  const arrowStyle = {
+    position: "absolute", top: "50%", transform: "translateY(-50%)",
+    border: "none", borderRadius: "50%", background: "#4D252B",
+    color: "white", padding: "8px 12px", cursor: "pointer"
+  };
+
+  return (
+    <div style={{
+      position: "relative", width: "100%", height: "280px",
+      display: "flex", alignItems: "center", justifyContent: "center",
+      overflow: "hidden"
+    }}>
+      {currentImage && imageUrl && !imageError ? (
+        <img src={imageUrl} alt={product.description}
+          onError={() => setImageError(true)}
+          style={{ width: "100%", height: "280px", objectFit: "contain", padding: "10px" }}
+        />
+      ) : (
+        <div style={{ color: "#777", textAlign: "center" }}>Image not available</div>
+      )}
+
+      {allImages.length > 1 && <>
+        <button type="button" aria-label="Previous image"
+          onClick={() => changeImage(-1)}
+          style={{ ...arrowStyle, left: "8px" }}>❮</button>
+
+        <button type="button" aria-label="Next image"
+          onClick={() => changeImage(1)}
+          style={{ ...arrowStyle, right: "8px" }}>❯</button>
+
+        <span style={{
+          position: "absolute", bottom: "5px", background: "#4D252B",
+          color: "white", padding: "3px 10px", borderRadius: "10px",
+          fontSize: "12px"
+        }}>
+          {currentIndex + 1} / {allImages.length}
+        </span>
+      </>}
+    </div>
+  );
+}
+
 function PoloTshirt() {
   const { addToCart, cartItems } = useCart();
   const navigate = useNavigate();
-
   const [selectedSizes, setSelectedSizes] = useState({});
   const [backendProducts, setBackendProducts] = useState([]);
 
-  // LOAD PRODUCTS FROM BACKEND
   useEffect(() => {
     async function loadProducts() {
       try {
         const response = await fetch(`${API}/products`);
-
-        if (!response.ok) {
-          throw new Error("Products loading failed");
-        }
-
-        const data = await response.json();
-        setBackendProducts(data);
-
+        if (!response.ok) throw new Error("Products loading failed");
+        setBackendProducts(await response.json());
       } catch (error) {
         console.error("Product loading error:", error);
       }
     }
-
     loadProducts();
   }, []);
 
-  // EXISTING PRODUCT IMAGE NAMES
-  const existingImageNames = products.map(product =>
-    product.image.trim().toLowerCase()
-  );
+  const existingImageNames = products.map(p => p.image.trim().toLowerCase());
 
-  // EXISTING PRODUCTS
   const existingProducts = products.map(product => ({
     ...product,
     isDynamic: false,
-    backendProduct: backendProducts.find(
-      p =>
-        (p.image || "").trim().toLowerCase() ===
-        product.image.trim().toLowerCase()
+    backendProduct: backendProducts.find(p =>
+      (p.image || "").trim().toLowerCase() === product.image.trim().toLowerCase()
     )
   }));
 
-  // NEW PRODUCTS ADDED FROM ADMIN
   const newProducts = backendProducts
-    .filter(product => {
-      const category = normalizeCategory(product.category);
-
-      const imageName = (product.image || "")
-        .trim()
-        .toLowerCase();
-
-      return (
-        category === normalizeCategory("Polo T-Shirt") &&
-        imageName !== "" &&
-        !existingImageNames.includes(imageName)
-      );
-    })
+    .filter(p => normalizeCategory(p.category) === normalizeCategory("Polo T-Shirt") &&
+      (p.image || "").trim() !== "" &&
+      !existingImageNames.includes(p.image.trim().toLowerCase()))
     .map(product => ({
-      image: product.image,
+      image: product.productName === "The Bunny.avif" ? "The Bunny.avif" : product.image,
       description: product.productName,
       price: product.price,
       isDynamic: true,
       backendProduct: product
     }));
 
-  // DISPLAY EXISTING + NEW PRODUCTS
-  const displayProducts = [
-    ...existingProducts,
-    ...newProducts
-  ];
+  const displayProducts = [...existingProducts, ...newProducts];
 
-  // ADD TO CART
   async function handleAddToCart(product, index, buyNow = false) {
     const selectedSize = selectedSizes[index];
+    if (!selectedSize) return alert("Please select a size");
 
-    if (!selectedSize) {
-      alert("Please select a size");
-      return;
-    }
-
-    const backendProduct =
-      product.backendProduct ||
-      backendProducts.find(
-        p =>
-          (p.image || "").trim().toLowerCase() ===
-          product.image.trim().toLowerCase()
+    const backendProduct = product.backendProduct ||
+      backendProducts.find(p =>
+        (p.image || "").trim().toLowerCase() === product.image.trim().toLowerCase()
       );
 
-    if (!backendProduct || backendProduct.productId == null) {
-      alert(
-        "This product is not added in Admin Products yet. Please add it from Admin first."
-      );
-      return;
-    }
+    if (!backendProduct || backendProduct.productId == null)
+      return alert("This product is not added in Admin Products yet. Please add it from Admin first.");
 
     const cartProduct = {
       productId: backendProduct.productId,
@@ -162,276 +201,109 @@ function PoloTshirt() {
     };
 
     const success = await addToCart(cartProduct);
+    if (!success) return;
 
-    if (!success) {
-      return;
-    }
-
-    if (buyNow) {
-      navigate("/cart");
-    } else {
-      alert("Product added to cart successfully!");
-    }
+    if (buyNow) navigate("/cart");
+    else alert("Product added to cart successfully!");
   }
+
+  const categories = [
+    { title: "TOPWEAR", links: [["Polo T-Shirt", "/polo-tshirt"], ["Lenin-Shirts", "/lenin-shirts"]] },
+    { title: "BOTTOMWEAR", links: [["Jeans", "/jeans"]] },
+    { title: "FOOTWEAR", links: [["Footwear", "/footwear"], ["Sneakers", "/sneakers"]] }
+  ];
 
   return (
     <div>
-
-      {/* HEADER */}
       <div className="header">
-
-        <img
-          src={getImage("logo.png")}
-          className="logo"
-          alt="Fashion Club Logo"
-        />
-
+        <img src={getImage("logo.png")} className="logo" alt="Fashion Club Logo" />
         <div className="title">
           <h1>FASHION CLUB</h1>
           <p>Only for mens wear</p>
         </div>
-
       </div>
 
-      {/* NAVIGATION */}
       <ul className="nav nav-tabs">
-
         <li className="nav-item">
-          <Link
-            className="nav-link"
-            to="/"
-            style={{ color: "#73090A" }}
-          >
-            <b>Home</b>
-          </Link>
+          <Link className="nav-link" to="/" style={{ color: "#73090A" }}><b>Home</b></Link>
         </li>
 
         <li className="nav-item dropdown">
-
-          <button
-            className="nav-link dropdown-toggle"
-            style={{ color: "#73090A" }}
-            data-bs-toggle="dropdown"
-          >
-            <b>Men</b>
-          </button>
+          <button className="nav-link dropdown-toggle" style={{ color: "#73090A" }}
+            data-bs-toggle="dropdown"><b>Men</b></button>
 
           <div className="dropdown-menu p-4">
-
             <div className="row">
-
-              <div className="col">
-                <h6><b>TOPWEAR</b></h6>
-
-                <Link className="dropdown-item" to="/polo-tshirt">
-                  Polo T-Shirt
-                </Link>
-
-                <Link className="dropdown-item" to="/lenin-shirts">
-                  Lenin-Shirts
-                </Link>
-              </div>
-
-              <div className="col">
-                <h6><b>BOTTOMWEAR</b></h6>
-
-                <Link className="dropdown-item" to="/jeans">
-                  Jeans
-                </Link>
-              </div>
-
-              <div className="col">
-                <h6><b>FOOTWEAR</b></h6>
-
-                <Link className="dropdown-item" to="/footwear">
-                  Footwear
-                </Link>
-
-                <Link className="dropdown-item" to="/sneakers">
-                  Sneakers
-                </Link>
-              </div>
-
+              {categories.map(category => (
+                <div className="col" key={category.title}>
+                  <h6><b>{category.title}</b></h6>
+                  {category.links.map(([name, path]) =>
+                    <Link className="dropdown-item" to={path} key={path}>{name}</Link>
+                  )}
+                </div>
+              ))}
             </div>
           </div>
         </li>
 
-        <li className="nav-item">
-          <Link
-            className="nav-link"
-            to="/about"
-            style={{ color: "#73090A" }}
-          >
-            <b>About</b>
-          </Link>
-        </li>
+        {[["About", "/about"], ["Contact", "/contact"], [`Cart (${cartItems.length})`, "/cart"]].map(([name, path]) => (
+          <li className="nav-item" key={path}>
+            <Link className="nav-link" to={path} style={{ color: "#73090A" }}><b>{name}</b></Link>
+          </li>
+        ))}
 
-        <li className="nav-item">
-          <Link
-            className="nav-link"
-            to="/contact"
-            style={{ color: "#73090A" }}
-          >
-            <b>Contact</b>
-          </Link>
-        </li>
-
-        <li className="nav-item">
-          <Link
-            className="nav-link"
-            to="/cart"
-            style={{ color: "#73090A" }}
-          >
-            <b>Cart ({cartItems.length})</b>
-          </Link>
-        </li>
-
-        <Link
-          to="/login"
-          className="login-icon"
-          title="Login"
-        >
+        <Link to="/login" className="login-icon" title="Login">
           <i className="bi bi-person-circle"></i>
         </Link>
-
       </ul>
 
       <br />
-
-      {/* PAGE TITLE */}
       <h5 className="text-center">
-        <b>
-          <span
-            style={{
-              color: "#73090A",
-              fontFamily: "Garamond"
-            }}
-          >
-            POLO T-SHIRTS
-          </span>
-        </b>
+        <b><span style={{ color: "#73090A", fontFamily: "Garamond" }}>POLO T-SHIRTS</span></b>
       </h5>
-
       <br />
 
-      {/* PRODUCTS */}
       <div className="container-fluid">
-
         <div className="row row-cols-1 row-cols-md-4 g-4">
-
           {displayProducts.map((product, index) => (
-
-            <div
-              className="col"
-              key={
-                product.backendProduct?.productId ||
-                product.image
-              }
-            >
-
+            <div className="col" key={product.backendProduct?.productId || product.image}>
               <div className="card h-100">
-
-                <img
-                  src={
-                    product.isDynamic
-                      ? `${API}/images/${encodeURIComponent(product.image)}`
-                      : getImage(product.image)
-                  }
-                  className="card-img-top"
-                  alt={product.description}
-                  style={{
-                    height: "280px",
-                    objectFit: "contain",
-                    padding: "10px"
-                  }}
-                />
+                <ProductImageSlider product={product} />
 
                 <div className="card-body text-center">
-
                   <h5 className="card-title">
-                    {product.isDynamic
-                      ? product.backendProduct.brand
-                      : "Highlander"}
+                    {product.isDynamic ? product.backendProduct.brand : "Highlander"}
                   </h5>
 
-                  <p className="card-text">
-                    {product.description}
-                  </p>
-
-                  <p>
-                    Brand: {product.isDynamic
-                      ? product.backendProduct.brand
-                      : "Highlander"}
-                  </p>
-
+                  <p className="card-text">{product.description}</p>
+                  <p>Brand: {product.isDynamic ? product.backendProduct.brand : "Highlander"}</p>
                   <p>Category: Polo T-Shirt</p>
 
-                  <label>
-                    <b>Select Size:</b>
-                  </label>
-
-                  <select
-                    className="form-select mt-2"
+                  <label><b>Select Size:</b></label>
+                  <select className="form-select mt-2"
                     value={selectedSizes[index] || ""}
-                    onChange={(e) =>
-                      setSelectedSizes(prev => ({
-                        ...prev,
-                        [index]: e.target.value
-                      }))
-                    }
-                  >
-
-                    <option value="">
-                      Choose Size
-                    </option>
-
-                    {["S", "M", "L", "XL"].map(size => (
-                      <option key={size} value={size}>
-                        {size}
-                      </option>
-                    ))}
-
+                    onChange={e => setSelectedSizes(prev => ({ ...prev, [index]: e.target.value }))}>
+                    <option value="">Choose Size</option>
+                    {["S", "M", "L", "XL"].map(size =>
+                      <option key={size} value={size}>{size}</option>
+                    )}
                   </select>
 
-                  <p className="mt-2">
-                    Stock: Available
-                  </p>
-
-                  <h6 className="Price">
-                    ₹{product.price}
-                  </h6>
+                  <p className="mt-2">Stock: Available</p>
+                  <h6 className="Price">₹{product.price}</h6>
 
                   <div className="d-flex gap-2 mt-3">
-
-                    <button
-                      className="btn btn-danger flex-fill"
-                      onClick={() =>
-                        handleAddToCart(product, index)
-                      }
-                    >
-                      Add to Cart
-                    </button>
-
-                    <button
-                      className="btn btn-success flex-fill"
-                      onClick={() =>
-                        handleAddToCart(product, index, true)
-                      }
-                    >
-                      Buy Now
-                    </button>
-
+                    <button className="btn btn-danger flex-fill"
+                      onClick={() => handleAddToCart(product, index)}>Add to Cart</button>
+                    <button className="btn btn-success flex-fill"
+                      onClick={() => handleAddToCart(product, index, true)}>Buy Now</button>
                   </div>
-
                 </div>
               </div>
             </div>
-
           ))}
-
         </div>
       </div>
-
     </div>
   );
 }
